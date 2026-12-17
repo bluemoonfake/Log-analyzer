@@ -227,6 +227,7 @@ for p in \
     "$PKG$ARK/bin/node" \
     "$PKG$ARK/venv/bin/python3" \
     "$PKG$ARK/ark-ui-backend/index.js" \
+    "$PKG$ARK/ark-ui-backend/flightLogs.js" \
     "$PKG/var/www/ark-ui/html" \
     "$PKG$ARK/flight-review/app/serve.py" \
     "$PKG$ARK/libexec/ark_os_firstboot.sh" \
