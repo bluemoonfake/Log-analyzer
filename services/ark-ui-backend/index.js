@@ -4,6 +4,7 @@ const { createProxyMiddleware } = require('http-proxy-middleware');
 const morgan = require('morgan');
 const cors = require('cors');
 const http = require('http');
+const { createFlightLogsRouter } = require('./flightLogs');
 
 const app = express();
 const server = http.createServer(app);
@@ -91,6 +92,7 @@ app.use('/api/logloader', createProxyMiddleware({
 
 // NOW add body parsing middleware AFTER all proxies
 app.use(express.json());
+app.use('/api/flight-logs', createFlightLogsRouter());
 
 // Health check endpoint and other non-proxy endpoints
 app.get('/health', (req, res) => {

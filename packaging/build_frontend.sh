@@ -21,7 +21,8 @@ echo "==> installing backend production dependencies"
 # Ship the backend runtime payload + node_modules; the unit runs `node index.js` here.
 # Copy only the runtime files -- NOT the service manifest, which assemble_tree.sh
 # installs separately into manifests/.
-cp -r services/ark-ui-backend/index.js services/ark-ui-backend/package.json \
+cp -r services/ark-ui-backend/index.js services/ark-ui-backend/flightLogs.js \
+      services/ark-ui-backend/package.json \
       services/ark-ui-backend/node_modules "$BACKEND_DIR/"
 
 echo "==> frontend staged: $HTML_DIR"
