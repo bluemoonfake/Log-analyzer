@@ -77,7 +77,7 @@
             <div class="info-grid">
               <div class="info-item">
                 <span class="info-label">Device:</span>
-                <span class="info-value">{{ autopilot.device_name || 'Not Detected' }}</span>
+                <span class="info-value">{{ deviceDisplayName }}</span>
               </div>
               <div class="info-item">
                 <span class="info-label">Autopilot Type:</span>
@@ -103,11 +103,11 @@
             <h3 class="card-title power-title">
               <i class="fas fa-bolt"></i> Power Status
             </h3>
-            <div v-if="isMavlinkConnected" class="power-grid">
+            <div v-if="isMavlinkConnected && hasPowerTelemetry" class="power-grid">
               <!-- Voltage -->
               <div class="power-item">
                 <div class="power-gauge">
-                  <div class="gauge-value">{{ formatNumber(autopilot.voltage, 2) }}</div>
+                  <div class="gauge-value">{{ formatNumber(powerTelemetry.voltage, 2) }}</div>
                   <div class="gauge-unit">V</div>
                 </div>
                 <div class="gauge-label">Voltage</div>
@@ -120,7 +120,7 @@
               <!-- Current -->
               <div class="power-item">
                 <div class="power-gauge">
-                  <div class="gauge-value">{{ formatNumber(autopilot.current, 2) }}</div>
+                  <div class="gauge-value">{{ formatNumber(powerTelemetry.current, 2) }}</div>
                   <div class="gauge-unit">A</div>
                 </div>
                 <div class="gauge-label">Current</div>
@@ -133,21 +133,21 @@
               <!-- Battery Percentage -->
               <div class="power-item">
                 <div class="battery-indicator">
-                  <div class="battery-percentage">{{ formatNumber(autopilot.remaining, 0) }}%</div>
+                  <div class="battery-percentage">{{ formatNumber(powerTelemetry.remaining, 0) }}%</div>
                   <div class="battery-icon">
                     <i :class="getBatteryIcon()"></i>
                   </div>
                 </div>
                 <div class="gauge-label">Remaining</div>
                 <div class="gauge-bar-container">
-                  <div class="gauge-bar" :style="{ width: autopilot.remaining + '%' }"
+                  <div class="gauge-bar" :style="{ width: (powerTelemetry.remaining || 0) + '%' }"
                        :class="getBatteryClass()"></div>
                 </div>
               </div>
             </div>
             <div v-else class="no-mavlink-message">
               <i class="fas fa-exclamation-triangle"></i>
-              <span>MAVLink data unavailable</span>
+              <span>{{ isMavlinkConnected ? 'Battery telemetry unavailable' : 'MAVLink data unavailable' }}</span>
             </div>
           </div>
         </div>
@@ -166,7 +166,7 @@
             <div class="version-details">
               <div class="version-item">
                 <span class="version-label">Device:</span>
-                <span class="version-value">{{ autopilot.device_name || 'Not Detected' }}</span>
+                <span class="version-value">{{ deviceDisplayName }}</span>
               </div>
               <div class="version-item">
                 <span class="version-label">Type:</span>
@@ -424,8 +424,25 @@ export default {
     isInBootloader() {
       return this.autopilot.in_bootloader;
     },
+    powerTelemetry() {
+      // SYS_STATUS uses 65535 mV / -1 cA / -1% for unknown battery data.
+      const { voltage, current, remaining } = this.autopilot;
+      return {
+        voltage: Number.isFinite(voltage) && voltage >= 0 && voltage < 65.535 ? voltage : null,
+        current: Number.isFinite(current) && current !== -0.01 ? current : null,
+        remaining: Number.isFinite(remaining) && remaining >= 0 && remaining <= 100 ? remaining : null
+      };
+    },
+    hasPowerTelemetry() {
+      return Object.values(this.powerTelemetry).some(value => value !== null);
+    },
+    deviceDisplayName() {
+      if (this.autopilot.device_name) return this.autopilot.device_name;
+      if (this.isMavlinkConnected) return `${this.autopilot.autopilot_type} (MAVLink)`;
+      return 'Not Detected';
+    },
     statusText() {
-      if (this.isMavlinkConnected && this.isDeviceConnected) return 'MAVLink Connected';
+      if (this.isMavlinkConnected) return 'MAVLink Connected';
       if (this.isDeviceConnected && !this.isMavlinkConnected) {
         if (this.isInBootloader) return 'Bootloader Mode';
         return 'Device Connected (No MAVLink)';
@@ -594,7 +611,7 @@ export default {
       // Assuming normal voltage range is 10-13V, scale to percentage
       const minVoltage = 10;
       const maxVoltage = 13;
-      const voltage = this.autopilot.voltage;
+      const voltage = this.powerTelemetry.voltage;
 
       if (voltage <= minVoltage) return 0;
       if (voltage >= maxVoltage) return 100;
@@ -602,7 +619,7 @@ export default {
       return ((voltage - minVoltage) / (maxVoltage - minVoltage)) * 100;
     },
     getVoltageClass() {
-      const voltage = this.autopilot.voltage;
+      const voltage = this.powerTelemetry.voltage;
       if (voltage >= 12) return 'gauge-high';
       if (voltage >= 11) return 'gauge-medium';
       return 'gauge-low';
@@ -610,18 +627,18 @@ export default {
     getCurrentPercentage() {
       // Scale current as percentage of 30A max
       const maxCurrent = 30;
-      const current = Math.abs(this.autopilot.current);
+      const current = Math.abs(this.powerTelemetry.current);
 
       return Math.min((current / maxCurrent) * 100, 100);
     },
     getCurrentClass() {
-      const current = Math.abs(this.autopilot.current);
+      const current = Math.abs(this.powerTelemetry.current);
       if (current < 5) return 'gauge-low';
       if (current < 15) return 'gauge-medium';
       return 'gauge-high';
     },
     getBatteryIcon() {
-      const remaining = this.autopilot.remaining;
+      const remaining = this.powerTelemetry.remaining;
 
       if (remaining >= 75) return 'fas fa-battery-full';
       if (remaining >= 50) return 'fas fa-battery-three-quarters';
@@ -630,7 +647,7 @@ export default {
       return 'fas fa-battery-empty';
     },
     getBatteryClass() {
-      const remaining = this.autopilot.remaining;
+      const remaining = this.powerTelemetry.remaining;
 
       if (remaining >= 50) return 'gauge-high';
       if (remaining >= 20) return 'gauge-medium';
