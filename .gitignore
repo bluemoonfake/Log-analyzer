@@ -18,3 +18,7 @@ node_modules/
 package-lock.json
 frontend/dist/
 *.local
+
+# Local desktop dashboard environment
+.venv/
+.local-dashboard/

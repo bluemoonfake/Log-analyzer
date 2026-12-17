@@ -182,8 +182,9 @@ class MAVLinkConnection:
     # muting it while its clock is unset — a cheap re-request covers all three.
     _SYSTEM_TIME_SILENCE_REREQUEST = 30.0  # seconds
 
-    def __init__(self, connection_string='udpin:localhost:14571', source_system=254):
+    def __init__(self, connection_string='udpin:localhost:14571', source_system=254, udp_peer=None):
         self.connection_string = connection_string
+        self.udp_peer = udp_peer
         self.source_system = source_system
         self.mav_connection = None
         self.running = False
@@ -234,12 +235,21 @@ class MAVLinkConnection:
 
             self.mav_connection.target_component = mavlink.MAV_COMP_ID_AUTOPILOT1
 
+            self._configure_udp_peer()
+
             # Start the message loop which will also handle detecting the connection
             self.start_message_loop()
             return True
         except Exception as e:
             logger.error(f"Error initializing MAVLink connection: {e}")
             return False
+
+    def _configure_udp_peer(self):
+        # Seed a known FC on a UDP listener so the first GCS probe can be sent
+        # before any inbound packet. Needed for stateful host firewalls/NAT.
+        if self.udp_peer is not None and self.mav_connection is not None:
+            self.mav_connection.clients.add(self.udp_peer)
+            self.mav_connection.clients_last_alive[self.udp_peer] = time.time()
 
     def disconnect(self):
         """Disconnect from the MAVLink stream"""
@@ -267,6 +277,7 @@ class MAVLinkConnection:
             self.connection_string,
             autoreconnect=True,
             source_system=self.source_system)
+        self._configure_udp_peer()
 
     def _reconnect_helps(self) -> bool:
         """Whether rebuilding the connection can actually recover the link.
@@ -650,8 +661,8 @@ class MAVLinkConnection:
 
 
 class AutopilotManager:
-    def __init__(self, connection_string='udpin:localhost:14571', source_system=254):
-        self.mavlink = MAVLinkConnection(connection_string=connection_string, source_system=source_system)
+    def __init__(self, connection_string='udpin:localhost:14571', source_system=254, udp_peer=None):
+        self.mavlink = MAVLinkConnection(connection_string=connection_string, source_system=source_system, udp_peer=udp_peer)
         self._flash_lock = threading.Lock()
         self._flashing = False
         # Start the connection process (non-blocking)
@@ -1042,6 +1053,8 @@ def parse_arguments():
     parser.add_argument('--connection-string',
                         default='udpin:localhost:14571',
                         help='MAVLink connection string (default: udpin:localhost:14571)')
+    parser.add_argument('--udp-peer', nargs=2, metavar=('IP', 'PORT'),
+                        help='Known FC IPv4/UDP port to probe from a udpin listener')
     parser.add_argument('--host',
                         # localhost only: reached via the nginx gateway (localhost:3003),
                         # never a public surface — matches the other managers.
@@ -1059,7 +1072,19 @@ def parse_arguments():
                         default='info',
                         choices=['debug', 'info', 'warning', 'error', 'critical'],
                         help='Logging level (default: info)')
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.udp_peer:
+        if not args.connection_string.startswith(('udpin:', 'udp:')):
+            parser.error('--udp-peer requires a udpin: or udp: listener')
+        try:
+            socket.inet_pton(socket.AF_INET, args.udp_peer[0])
+            port = int(args.udp_peer[1])
+            if not 1 <= port <= 65535:
+                raise ValueError('port out of range')
+        except (OSError, ValueError):
+            parser.error('--udp-peer requires an IPv4 address and port 1..65535')
+        args.udp_peer = (args.udp_peer[0], port)
+    return args
 
 
 if __name__ == '__main__':
@@ -1073,7 +1098,8 @@ if __name__ == '__main__':
     # Create the AutopilotManager instance with command line arguments
     autopilot_manager = AutopilotManager(
         connection_string=args.connection_string,
-        source_system=args.source_system
+        source_system=args.source_system,
+        udp_peer=args.udp_peer
     )
 
     logger.info(f"Starting Autopilot Manager on {args.host}:{args.port}")
